@@ -1,10 +1,24 @@
 name: Synthetic Android loopback qualification
 on:
-  push:
-    branches: [qualify/synthetic-loopback-admission]
+  pull_request:
+    branches: [main]
     paths:
       - src/http_runtime.rs
+      - src/config.rs
+      - Cargo.toml
+      - Cargo.lock
+      - build.rs
       - .github/workflows/synthetic-loopback-qualification.yml
+  push:
+    branches: [main]
+    paths:
+      - src/http_runtime.rs
+      - src/config.rs
+      - Cargo.toml
+      - Cargo.lock
+      - build.rs
+      - .github/workflows/synthetic-loopback-qualification.yml
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
