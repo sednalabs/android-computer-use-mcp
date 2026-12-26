@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { zstdDecompressSync } from "node:zlib";
 
 const codexVersion = "0.163.0";
@@ -129,9 +130,55 @@ function assertScreenshotReceipt(output) {
 
 let api;
 let codex;
+let codexClosed;
+const isolatedLinuxGroup = process.platform === "linux";
 let apiFailure;
 let requestCount = 0;
 let stderr = "";
+
+// On the disposable Linux fixture, Codex's background plugin Git process
+// inherits the newly-created session/group. It can outlive the direct CLI
+// process. Never match by process name or touch another Codex home.
+function liveOwnedGroup(pgid) {
+  assert(Number.isSafeInteger(pgid) && pgid > 1, "Invalid fixture process group.");
+  const result = spawnSync("ps", ["-s", String(pgid), "-o", "pgid=,stat=,comm="], {
+    encoding: "utf8", timeout: 2000,
+  });
+  if (result.error) throw result.error;
+  // GNU ps exits 1 when the selected session no longer has any rows.
+  assert(result.status === 0 || (result.status === 1 && !result.stdout.trim() && !result.stderr.trim()),
+    "Could not inspect disposable fixture process group.");
+  const live = result.stdout.trim().split("\n").filter(Boolean).map((line) => {
+    const match = line.trim().match(/^(\d+)\s+(\S+)\s+(.+)$/);
+    assert(match, "Malformed fixture process group row.");
+    return { pgid: Number(match[1]), state: match[2], name: match[3] };
+  }).filter((row) => !/^[ZX]/.test(row.state));
+  assert(live.every((row) => row.pgid === pgid), "Fixture subprocess changed its process group.");
+  return live;
+}
+
+function signalOwnedGroup(pgid, signal) {
+  try { process.kill(-pgid, signal); }
+  catch (error) { if (error.code !== "ESRCH") throw error; }
+}
+
+async function stopOwnedGroup(pgid) {
+  const initial = liveOwnedGroup(pgid);
+  if (initial.length === 0) return;
+  process.stdout.write(`Stopping ${initial.length} live subprocess(es) in the disposable Codex group.\n`);
+  // Only the newly-created fixture process group can receive these signals.
+  signalOwnedGroup(pgid, "SIGTERM");
+  for (let i = 0; i < 20; i++) {
+    if (liveOwnedGroup(pgid).length === 0) return;
+    await delay(100);
+  }
+  signalOwnedGroup(pgid, "SIGKILL");
+  for (let i = 0; i < 20; i++) {
+    if (liveOwnedGroup(pgid).length === 0) return;
+    await delay(100);
+  }
+  assert.equal(liveOwnedGroup(pgid).length, 0, "Disposable fixture process group remains live.");
+}
 
 try {
   const version = spawnSync("codex", ["--version"], {
@@ -250,6 +297,7 @@ try {
     "Use only the configured Android MCP server. First verify the emulator is ready, then capture one screenshot. Do not use shell tools or other servers.",
   ], {
     cwd: codexCwd,
+    detached: isolatedLinuxGroup,
     env: {
       PATH: process.env.PATH || "",
       HOME: process.env.HOME,
@@ -259,27 +307,39 @@ try {
     stdio: ["ignore", "ignore", "pipe"],
   });
   codex.stderr.setEncoding("utf8").on("data", (chunk) => { stderr = (stderr + chunk).slice(-3000); });
-  const exit = await new Promise((resolve, reject) => {
+  codexClosed = new Promise((resolve, reject) => {
     let hardKill;
     const softKill = setTimeout(() => {
-      codex.kill("SIGTERM");
-      hardKill = setTimeout(() => codex.kill("SIGKILL"), 10000);
+      if (isolatedLinuxGroup && codex.pid) signalOwnedGroup(codex.pid, "SIGTERM");
+      else codex.kill("SIGTERM");
+      hardKill = setTimeout(() => {
+        if (isolatedLinuxGroup && codex.pid) signalOwnedGroup(codex.pid, "SIGKILL");
+        else codex.kill("SIGKILL");
+      }, 10000);
     }, 150000);
     codex.once("error", reject);
     codex.once("close", (code, signal) => resolve({ code, signal }));
     codex.once("close", () => { clearTimeout(softKill); clearTimeout(hardKill); });
   });
+  const exit = await codexClosed;
   assert.equal(apiFailure, undefined, apiFailure?.message);
   assert.equal(exit.code, 0, `Codex CLI exited ${exit.code ?? exit.signal}: ${stderr.replaceAll(fakeKey, "[redacted]").slice(-1200)}`);
   assert.equal(requestCount, 3, "Expected readiness and screenshot calls followed by a model request containing its typed image.");
 } finally {
-  if (codex && codex.exitCode === null && codex.signalCode === null) {
+  if (isolatedLinuxGroup && codex?.pid) {
+    await stopOwnedGroup(codex.pid);
+    // The direct child is reaped by Node; still await its close receipt.
+    await codexClosed;
+    assert.equal(liveOwnedGroup(codex.pid).length, 0, "Fixture group is not stopped.");
+    process.stdout.write("Disposable Codex process group stopped before cleanup.\n");
+  } else if (codex && codex.exitCode === null && codex.signalCode === null) {
     codex.kill("SIGTERM");
-    await new Promise((resolve) => codex.once("close", resolve));
+    await codexClosed;
   }
   if (api?.listening) {
     api.closeAllConnections?.();
     await new Promise((resolve) => api.close(resolve));
   }
-  await rm(tmpRoot, { recursive: true, force: true });
+  // This is exactly the mkdtemp-created tree, never an ambient CODEX_HOME.
+  await rm(tmpRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

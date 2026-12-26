@@ -1,0 +1,56 @@
+name: Synthetic Android loopback qualification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - src/http_runtime.rs
+      - src/config.rs
+      - Cargo.toml
+      - Cargo.lock
+      - build.rs
+      - .github/workflows/synthetic-loopback-qualification.yml
+  push:
+    branches: [main]
+    paths:
+      - src/http_runtime.rs
+      - src/config.rs
+      - Cargo.toml
+      - Cargo.lock
+      - build.rs
+      - .github/workflows/synthetic-loopback-qualification.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - name: Install compiler and SDK protobuf source (never launch a device)
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler
+          sdk_root="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=${sdk_root}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${sdk_root}" >> "$GITHUB_ENV"
+          set +o pipefail
+          yes | "${sdk_root}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          set -o pipefail
+          "${sdk_root}/cmdline-tools/latest/bin/sdkmanager" emulator
+          test -f "${sdk_root}/emulator/lib/emulator_controller.proto"
+          cat "${sdk_root}/emulator/source.properties"
+          grep -Fx 'Pkg.Revision=37.3.10' "${sdk_root}/emulator/source.properties"
+          printf '%s  %s\n' '9a4b0f704b0d4cdda652f89fbd50bb3d54da3d46ec8efe6e8b2a2a135ef10e69' "${sdk_root}/emulator/lib/emulator_controller.proto" | sha256sum -c -
+          find "${sdk_root}/emulator/lib" -type f -name '*.proto' -print0 | sort -z | xargs -0 sha256sum
+
+          protoc --version
+          rustc --version
+      - name: Synthetic loopback route test (no emulator or account)
+        run: |
+          cargo fmt --check
+          cargo test --locked --lib synthetic_loopback_admission -- --nocapture
+          git diff --exit-code -- Cargo.lock
