@@ -64,6 +64,47 @@ jobs:
       - name: Run Android MCP contract tests
         run: ANDROID_COMPUTER_USE_MCP_SDK_ROOT="${ANDROID_HOME}" cargo test --locked
 
+      - name: Require usable hosted KVM acceleration
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -c /dev/kvm ]]; then
+            echo "Hosted runner has no KVM character device; Android fixture cannot boot" >&2
+            exit 1
+          fi
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            if ! command -v setfacl >/dev/null; then
+              sudo apt-get install -y --no-install-recommends acl
+            fi
+            # Only this disposable job's effective runner user, not world access.
+            sudo setfacl -m "u:$(id -u):rw" /dev/kvm
+          fi
+          test -r /dev/kvm
+          test -w /dev/kvm
+          result="$("${ANDROID_SDK_ROOT}/emulator/emulator" -accel-check)"
+          printf '%s\n' "$result"
+          grep -Eq '^[[:space:]]*0[[:space:]]*
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          ANDROID_COMPUTER_USE_MCP_BIND_ADDR: 127.0.0.1:9526
+          ANDROID_COMPUTER_USE_MCP_ALLOWED_HOSTS: localhost,127.0.0.1,::1
+          ANDROID_COMPUTER_USE_MCP_HTTP_ALLOW_RESUME: "0"
+          ANDROID_SERIAL: emulator-5554
+          MCP_ENDPOINT: http://127.0.0.1:9526/mcp
+        with:
+          api-level: 35
+          # This journey asserts a rendered device screenshot; ATD images disable hardware rendering.
+          target: default
+          arch: x86_64
+          profile: pixel_7
+          emulator-boot-timeout: 1200
+          disable-animations: false
+          disable-linux-hw-accel: "false"
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio -no-boot-anim -camera-back none
+          script: sh "${GITHUB_WORKSPACE}/scripts/run_android_image_content_smoke.sh"
+ <<< "$result"
+          grep -Eiq 'KVM.*usable' <<< "$result"
+
       - name: Assert observation tools return native image content
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         env:
