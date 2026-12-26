@@ -29,10 +29,14 @@ jobs:
           "${sdk_root}/cmdline-tools/latest/bin/sdkmanager" emulator
           test -f "${sdk_root}/emulator/lib/emulator_controller.proto"
           cat "${sdk_root}/emulator/source.properties"
-          sha256sum "${sdk_root}/emulator/lib/emulator_controller.proto"
+          grep -Fx 'Pkg.Revision=37.3.10' "${sdk_root}/emulator/source.properties"
+          printf '%s  %s\n' '9a4b0f704b0d4cdda652f89fbd50bb3d54da3d46ec8efe6e8b2a2a135ef10e69' "${sdk_root}/emulator/lib/emulator_controller.proto" | sha256sum -c -
+          find "${sdk_root}/emulator/lib" -type f -name '*.proto' -print0 | sort -z | xargs -0 sha256sum
+
           protoc --version
           rustc --version
       - name: Synthetic loopback route test (no emulator or account)
         run: |
+          cargo fmt --check
           cargo test --locked --lib synthetic_loopback_admission -- --nocapture
           git diff --exit-code -- Cargo.lock

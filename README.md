@@ -83,7 +83,14 @@ For a fuller setup walkthrough, see [Getting Started](docs/GETTING_STARTED.md).
 Keep the [Streamable HTTP runtime](src/http_runtime.rs) on loopback.
 The runner controls access to the Android device, installed applications
 and transferred files. A session limit bounds concurrency and provides
-no caller authentication.
+no caller authentication. The HTTP admission guard applies to MCP, health,
+and OAuth metadata routes. Configure only loopback Host entries (optionally a
+specific port). This CLI/runner profile refuses all supplied browser Origin
+headers; do not expose it via a gateway or browser integration.
+
+A synthetic socket fixture verifies local admission and denied initialization
+without a device or provider account:
+`cargo test --locked --lib synthetic_loopback_admission`.
 
 On an isolated runner, verify local discovery, rejection of a non-loopback
 listener and cleanup after disconnect. Use a disposable device and a

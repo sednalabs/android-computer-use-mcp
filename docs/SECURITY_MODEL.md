@@ -23,8 +23,14 @@ The Streamable HTTP runtime defaults to `127.0.0.1:9526` and configuration
 validation rejects non-loopback bind addresses. Keep it that way unless the code
 has been intentionally hardened for a broader deployment model.
 
-`ANDROID_COMPUTER_USE_MCP_ALLOWED_HOSTS` should contain only loopback hostnames or
-addresses for the current local deployment.
+The runtime also rejects a direct programmatic non-loopback bind before
+constructing the service. `ANDROID_COMPUTER_USE_MCP_ALLOWED_HOSTS` must contain
+only loopback Host entries (`localhost`, loopback IP literals, optionally a
+specific port). Every route, including health and OAuth metadata, requires
+one valid, allowed Host. This CLI/runner-only profile rejects any present
+browser Origin header, including an otherwise local origin. A browser policy
+requires a separate explicit design and qualification. Host/Origin admission
+does not authenticate a caller or grant access to a device, app or file.
 
 ## Process Boundary
 
