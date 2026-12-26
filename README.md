@@ -78,6 +78,18 @@ cargo run -- --print-tools
 
 For a fuller setup walkthrough, see [Getting Started](docs/GETTING_STARTED.md).
 
+## Runner and transport boundaries
+
+Keep the [Streamable HTTP runtime](src/http_runtime.rs) on loopback.
+The runner controls access to the Android device, installed applications
+and transferred files. A session limit bounds concurrency and provides
+no caller authentication.
+
+On an isolated runner, verify local discovery, rejection of a non-loopback
+listener and cleanup after disconnect. Use a disposable device and a
+fixture file. Restore the previous runner configuration if any of these
+checks fail.
+
 ## Configuration
 
 The server can be configured with CLI flags and environment variables. Important
