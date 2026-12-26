@@ -83,26 +83,7 @@ jobs:
           test -w /dev/kvm
           result="$("${ANDROID_SDK_ROOT}/emulator/emulator" -accel-check)"
           printf '%s\n' "$result"
-          grep -Eq '^[[:space:]]*0[[:space:]]*
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        env:
-          ANDROID_COMPUTER_USE_MCP_BIND_ADDR: 127.0.0.1:9526
-          ANDROID_COMPUTER_USE_MCP_ALLOWED_HOSTS: localhost,127.0.0.1,::1
-          ANDROID_COMPUTER_USE_MCP_HTTP_ALLOW_RESUME: "0"
-          ANDROID_SERIAL: emulator-5554
-          MCP_ENDPOINT: http://127.0.0.1:9526/mcp
-        with:
-          api-level: 35
-          # This journey asserts a rendered device screenshot; ATD images disable hardware rendering.
-          target: default
-          arch: x86_64
-          profile: pixel_7
-          emulator-boot-timeout: 1200
-          disable-animations: false
-          disable-linux-hw-accel: "false"
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio -no-boot-anim -camera-back none
-          script: sh "${GITHUB_WORKSPACE}/scripts/run_android_image_content_smoke.sh"
- <<< "$result"
+          grep -Eq '^[[:space:]]*0[[:space:]]*$' <<< "$result"
           grep -Eiq 'KVM.*usable' <<< "$result"
 
       - name: Assert observation tools return native image content
@@ -121,6 +102,6 @@ jobs:
           profile: pixel_7
           emulator-boot-timeout: 1200
           disable-animations: false
-          disable-linux-hw-accel: auto
+          disable-linux-hw-accel: "false"
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio -no-boot-anim -camera-back none
           script: sh "${GITHUB_WORKSPACE}/scripts/run_android_image_content_smoke.sh"
